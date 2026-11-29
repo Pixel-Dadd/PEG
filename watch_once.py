@@ -22,13 +22,20 @@ POOLS = [
 ]
 MAIN = "XL USDG/USDT0"
 PAR = "XL USDG/USDC"
+
+# Ценовые алерты по RWA-пулам (цена в USDG за 1 токен). below — сигнал при падении ниже,
+# back — сообщение «вернулась» при росте выше. Пустой список = алерты выключены.
+PRICE_ALERTS = [
+    {"name": "wTTWOx", "net": "x-layer", "addr": "0xce0b9a7d96e06caebeb70e18da24499e688453a3",
+     "below": 228.0, "back": 229.5},
+]
 API = "https://api.geckoterminal.com/api/v2/networks/{net}/pools/{addr}"
 
 
 def fetch(pool):
     for attempt in range(3):
         try:
-            req = urllib.request.Request(API.format(**pool), headers={"Accept": "application/json", "User-Agent": "usdt-watch/1.2"})
+            req = urllib.request.Request(API.format(**pool), headers={"Accept": "application/json", "User-Agent": "usdt-watch/1.3"})
             with urllib.request.urlopen(req, timeout=20) as r:
                 p = float(json.load(r)["data"]["attributes"]["base_token_price_quote_token"])
             return 1 / p if pool.get("invert") else p
@@ -97,6 +104,21 @@ def main():
             tg(f"⚠️ USDG отошёл от USDC на {par:+.3f}% — проверить, что с USDG.")
         elif abs(par) < 0.2:
             st["par_alert"] = False
+
+    pa = st.setdefault("price_alert", {})
+    for a in PRICE_ALERTS:
+        price = fetch(a)
+        if price is None:
+            continue
+        print(a["name"], f"{price:.2f}")
+        if price < a["below"] and not pa.get(a["name"]):
+            pa[a["name"]] = True
+            tg(f"🚨 {a['name']} упал до {price:.2f} (порог {a['below']:.0f})\n"
+               f"Проверь позицию — возможно, пора выходить.")
+        elif price > a["back"] and pa.get(a["name"]):
+            pa[a["name"]] = False
+            tg(f"✅ {a['name']} вернулся к {price:.2f}")
+        time.sleep(2)
 
     json.dump(st, open("state.json", "w"))
 
